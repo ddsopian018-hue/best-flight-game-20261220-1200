@@ -1,62 +1,65 @@
-// audio.js — procedural WebAudio: radial engine putter, slipstream wind,
-// ring chime, scrape grind, thunder and the landing thump. No audio files.
+/* Procedural WebAudio: radial engine, slipstream, ring chimes,
+   thunder, boost burner. Starts on first key or click (autoplay law). */
 
-export function createAudio() {
-  let ctx = null, engineOsc = null, engineGain = null, windGain = null;
+let ctx = null, engineOsc = null, engineGain = null, windGain = null, windFilter = null;
 
-  function ensure() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return true; }
-    try {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
-    } catch { return false; }
-    engineOsc = ctx.createOscillator();
-    engineOsc.type = 'sawtooth';
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 420;
-    engineGain = ctx.createGain(); engineGain.gain.value = 0;
-    engineOsc.connect(lp).connect(engineGain).connect(ctx.destination);
-    engineOsc.start();
-    // Wind: looped filtered noise, gain follows airspeed.
-    const len = ctx.sampleRate * 2;
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-    const src = ctx.createBufferSource();
-    src.buffer = buf; src.loop = true;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.6;
-    windGain = ctx.createGain(); windGain.gain.value = 0;
-    src.connect(bp).connect(windGain).connect(ctx.destination);
-    src.start();
-    return true;
-  }
-
-  function tone(freq, dur, type = 'sine', vol = 0.16, slideTo = null) {
-    if (!ctx) return;
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = type; o.frequency.value = freq;
-    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, ctx.currentTime + dur);
-    g.gain.setValueAtTime(vol, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
-    o.connect(g).connect(ctx.destination);
-    o.start(); o.stop(ctx.currentTime + dur);
-  }
-
-  return {
-    unlock() { ensure(); },
-    // Continuous engine + wind bed, updated every frame.
-    bed(throttle, speedFrac, stalled) {
-      if (!ctx) return;
-      const t = ctx.currentTime;
-      engineOsc.frequency.setTargetAtTime(46 + throttle * 74 + (stalled ? -9 : 0), t, 0.08);
-      engineGain.gain.setTargetAtTime(0.015 + throttle * 0.075, t, 0.1);
-      windGain.gain.setTargetAtTime(speedFrac * speedFrac * 0.11, t, 0.15);
-    },
-    ring() { tone(880, 0.32, 'sine', 0.18); tone(1318, 0.42, 'sine', 0.14); },
-    missed() { tone(220, 0.3, 'triangle', 0.12, 160); },
-    scrape() { tone(140, 0.22, 'sawtooth', 0.1, 70); },
-    thunder() { tone(58, 1.1, 'triangle', 0.3, 34); },
-    thump() { tone(84, 0.34, 'sine', 0.32, 40); },
-    fanfare() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.5, 'triangle', 0.18), i * 150)); },
-  };
+export function ensureAudio() {
+  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
+  engineOsc = ctx.createOscillator(); engineOsc.type = 'sawtooth';
+  const engineFilter = ctx.createBiquadFilter();
+  engineFilter.type = 'lowpass'; engineFilter.frequency.value = 420;
+  engineGain = ctx.createGain(); engineGain.gain.value = 0.0;
+  engineOsc.connect(engineFilter).connect(engineGain).connect(ctx.destination);
+  engineOsc.start();
+  const noise = ctx.createBufferSource();
+  const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  noise.buffer = buf; noise.loop = true;
+  windFilter = ctx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 700;
+  windGain = ctx.createGain(); windGain.gain.value = 0.0;
+  noise.connect(windFilter).connect(windGain).connect(ctx.destination);
+  noise.start();
 }
+
+export function engineSound(speed, throttle, boost) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  engineOsc.frequency.setTargetAtTime(46 + throttle * 58 + (boost ? 26 : 0), t, 0.08);
+  engineGain.gain.setTargetAtTime(0.028 + throttle * 0.05, t, 0.1);
+  windFilter.frequency.setTargetAtTime(380 + speed * 5.2, t, 0.1);
+  windGain.gain.setTargetAtTime(Math.min(0.11, speed / 2600), t, 0.1);
+}
+
+function tone(freq, dur, type, vol, slideTo) {
+  if (!ctx) return;
+  const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + dur);
+}
+
+export function ringChime(combo) {
+  const base = 660 * Math.pow(1.059, Math.min(combo, 12));
+  tone(base, 0.32, 'sine', 0.16); tone(base * 1.5, 0.42, 'sine', 0.10);
+}
+export function nearMissWhoosh() { tone(1180, 0.22, 'triangle', 0.07, 420); }
+export function pickupThunk() { tone(180, 0.18, 'square', 0.10, 90); tone(880, 0.2, 'sine', 0.08); }
+export function scrapeNoise() { tone(140, 0.3, 'sawtooth', 0.14, 60); }
+export function thunderClap() {
+  if (!ctx) return;
+  const src = ctx.createBufferSource();
+  const buf = ctx.createBuffer(1, ctx.sampleRate * 1.4, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 1.6);
+  src.buffer = buf;
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 220;
+  const g = ctx.createGain(); g.gain.value = 0.5;
+  src.connect(f).connect(g).connect(ctx.destination); src.start();
+}
+export function touchdownChirp() { tone(2400, 0.09, 'sine', 0.05, 1700); tone(523, 0.5, 'sine', 0.1); tone(784, 0.7, 'sine', 0.1); }
+export function crashThud() { tone(90, 0.7, 'sine', 0.3, 34); scrapeNoise(); }
+export function stallWarble() { tone(620, 0.16, 'square', 0.045, 540); }

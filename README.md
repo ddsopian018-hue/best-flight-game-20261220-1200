@@ -4,23 +4,27 @@
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/ddsopian018-hue/best-flight-game-20261220-1200/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261220-1200/ddsopian018-hue/best-flight-game-20261220-1200/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 
-**Emberpost — Dawn Canyon Mail Run: 5 legs, 3 storm cells, fuel-and-damage sorties.**
-Pilot a cream-and-ember mail plane through Serpent Canyon at first light.
-Roll off Ember Strip, thread 24 golden mail gates across five legs — dawn
-departure, canyon slalom, a thunderhead crossing with gust fronts and
-lightning, a dusk fuel gamble that punishes a heavy throttle hand, and a
-lantern-lit night landing at Lantern Field. Throttle, bank and pitch are
-yours; stall, wall scrapes, hard arrivals and a dry tank all end the sortie.
-Lit instruments throughout: compass ribbon, airspeed, attitude, altitude,
-fuel, hull and throttle quadrant. Canvas 2D pseudo-3D, procedural WebAudio
-engine/wind/thunder, no library, no network.
+**Aurora Skimmer — One-Stick Aurora Run: 3 sorties, 36 rings, 1 lantern runway.**
+One stick flies the whole game. Chase-view over a moonlit fjord under a
+living aurora: thread 12 glowing rings per sortie, skim the water for
+spray points, and grease the lantern-lit strip at Lantern Field. Three
+sorties with different decisions — the clean Ring Run, the Storm Thread
+(gust fronts, lightning, tight rings), and the Fuel Gamble (half a tank,
+fuel drums on the water, boost drinks like a loan shark). Throttle and
+turn discipline are real: climb bleeds speed, bank bleeds lift, slow
+flight stalls, boost gulps fuel, scrapes cost hull. Lit instruments
+throughout: compass ribbon with heading, airspeed and altitude tapes,
+attitude ball, fuel/hull gauges, throttle quadrant, course ribbon.
+Attract autopilot flies the fjord behind the title. Canvas 2D pseudo-3D,
+procedural WebAudio engine/wind/thunder, no library, no network.
 
-Controls: **W/S** throttle lever · **↑/↓** pitch · **←/→** or mouse bank ·
-**Space** brake · **Enter** start / fly again.
+Controls: **mouse or ←→↑↓** one-stick steer · **W/S** throttle lever ·
+**Space** boost burner · **B** brake · **1/2/3** sortie · **Enter** take off.
 
-Scoring: 250 per mail gate, 400 per leg completed, plus fuel and hull
-bonuses on touchdown. A full sortie runs about ninety seconds; the storm
-leg's gusts and the dusk leg's thirst are where sorties are lost.
+Scoring: 300 per ring (+150 dead centre, combo multiplier), 120 near
+miss, water-skim points, fuel-drum pickups, 600 landing (+400 greaser),
+fuel/hull/time bonuses. A sortie runs about seventy seconds; the attract
+autopilot behind the title shows the fjord alive before you touch a key.
 
 ## Run it
 

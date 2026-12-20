@@ -1,9 +1,9 @@
-// Emberpost — Dawn Canyon Mail Run, handed in for make.fun's best flight
-// game bounty. The game is the static site under game/ (Canvas 2D, ES
-// modules, no library, no network); this program copies game/ and
-// screenshots/ beside it into /output — MAKEFUN_OUTPUT_DIR outside the
-// grader — and writes dossier.json with the kit's buildDossier. Running it
-// twice writes identical bytes: it only copies files and summarises them.
+/* Aurora Skimmer — One-Stick Aurora Run, handed in for make.fun's best
+   flight game bounty. The game is the static site under game/ (Canvas 2D,
+   ES modules, no library, no network); this program copies game/ and
+   screenshots/ beside it into /output — MAKEFUN_OUTPUT_DIR outside the
+   grader — and writes dossier.json with the kit's buildDossier. Running
+   it twice writes identical bytes: it only copies and summarises. */
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,7 +30,7 @@ const caps: DossierCaps = {
 
 try {
   writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log('Emberpost handed in: game/, screenshots/ and dossier.json written to', out);
+  console.log('Aurora Skimmer handed in: game/, screenshots/, dossier.json ->', out);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   console.error(`main.ts: no dossier.json written: ${err.message}`);

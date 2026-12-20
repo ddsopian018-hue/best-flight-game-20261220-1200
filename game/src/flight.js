@@ -1,120 +1,89 @@
-// flight.js — the mail plane's flight model: throttle, bank, pitch, stall,
-// fuel burn, wall scrapes and touchdown judgement. One job: move the plane
-// honestly so throttle and turn discipline decide the sortie.
+/* Flight model: one stick, a throttle lever and a boost burner.
+   Throttle and turn discipline decide the sortie — climb bleeds speed,
+   bank bleeds lift, boost drinks fuel, slow flight stalls. */
 
-import { SEG_LEN, CANYON_HALF, floorHeightAt, stripSegment } from './world.js';
+import { PLANE } from './config.js';
+import { clamp, lerp } from './input.js';
+import { terrainHeight, centreX } from './world.js';
 
-export const MAX_SPEED = 11800;      // world units per second at full throttle
-export const STALL_SPEED = 3400;
-export const CEILING = 5200;
-
-export function newPlane() {
+export function newPlane(sortie) {
   return {
-    z: 0, x: 0, alt: 60,            // position: along-track, lateral, altitude
-    speed: 0, throttle: 0,          // airspeed and lever position 0..1
-    roll: 0, pitch: 0, vy: 0,       // bank angle, nose angle, vertical speed
-    heading: 28,                    // compass degrees, drifts with bank
-    fuel: 100, hull: 100,
-    airborne: false, stalled: false, scrape: 0,
+    x: centreX(0), alt: 520, z: 0,
+    heading: 0,               /* radians from down-course */
+    bank: 0, pitch: 0,
+    speed: 122, throttle: 0.62,
+    fuel: sortie.def.fuel, hull: 100,
+    boost: false, stalled: false, grounded: false,
+    vy: 0, gust: 0,
   };
 }
 
-// Advance the plane one tick. `input` is {roll, pitch, throttleDelta} in
-// -1..1. Returns a list of event strings ('ring', 'scrape', 'touchdown'…)
-// the caller turns into sound, score and banners.
-export function stepFlight(plane, track, input, dt, weather) {
-  const events = [];
-  const leg = track.leg;
+/* stick: {x, y} in -1..1. Returns events: 'scrape' | 'splash' | null. */
+export function stepFlight(p, stick, ctl, dt, storm, time) {
+  if (ctl.throttleUp) p.throttle = clamp(p.throttle + dt * 0.55, 0, 1);
+  if (ctl.throttleDown) p.throttle = clamp(p.throttle - dt * 0.7, 0, 1);
+  p.boost = ctl.boost && p.fuel > 0.5;
+  const dry = p.fuel <= 0;
+  const power = dry ? 0 : p.throttle;
 
-  // Throttle lever: W/S (or Shift/Ctrl) walks it, it stays where you leave it.
-  plane.throttle = clamp(plane.throttle + input.throttleDelta * dt * 0.85, 0, 1);
+  /* Attitude chases the stick; a stalled wing drops its nose. */
+  p.stalled = p.speed < PLANE.minSpeed && !p.grounded;
+  const bankTarget = clamp(stick.x, -1, 1) * PLANE.maxBank;
+  const pitchTarget = p.stalled ? -0.42 : clamp(stick.y, -1, 1) * PLANE.maxPitch;
+  p.bank = lerp(p.bank, bankTarget, 1 - Math.exp(-PLANE.bankRate * dt));
+  p.pitch = lerp(p.pitch, pitchTarget, 1 - Math.exp(-PLANE.pitchRate * dt));
 
-  // Bank and pitch ease toward the stick, faster with airspeed over the wings.
-  const authority = 0.45 + Math.min(1, plane.speed / MAX_SPEED) * 0.75;
-  plane.roll += (input.roll * 0.92 - plane.roll) * Math.min(1, dt * 5.2 * authority);
-  plane.pitch += (input.pitch * 0.62 - plane.pitch) * Math.min(1, dt * 4.4 * authority);
+  /* Speed: thrust vs drag, gravity along the flight path, brake drag. */
+  const thrust = power * 34 + (p.boost ? 30 : 0);
+  const drag = 0.0016 * p.speed * p.speed + (ctl.brake ? 26 : 0)
+             + Math.abs(p.bank) * 7 + (p.stalled ? 12 : 0);
+  const gravity = -Math.sin(p.pitch) * 46;
+  p.speed = clamp(p.speed + (thrust - drag + gravity) * dt, 16, PLANE.boostSpeed);
 
-  // Engine thrust fights drag; climbing bleeds speed, diving buys it back.
-  const thrust = plane.throttle * 5200 * (plane.fuel > 0 ? 1 : 0);
-  const drag = plane.speed * plane.speed * 0.0000375;
-  plane.speed += (thrust - drag - Math.sin(plane.pitch) * 2600) * dt;
-  plane.speed = clamp(plane.speed, 0, MAX_SPEED * 1.12);
+  /* Turn: bank rolls the heading; heading walks the plane sideways. */
+  const turnRate = Math.tan(p.bank) * 0.42 * clamp(p.speed / 130, 0.5, 1.5);
+  p.heading = clamp(p.heading + turnRate * dt, -0.85, 0.85);
+  if (Math.abs(stick.x) < 0.08) p.heading = lerp(p.heading, 0, 1 - Math.exp(-0.7 * dt));
 
-  // Fuel: full throttle is thirsty, the dusk leg punishes a heavy hand.
-  if (plane.fuel > 0) plane.fuel = Math.max(0, plane.fuel - plane.throttle * leg.fuelBurn * dt * 4.2); // dusk leg thirsts
+  /* Storm gusts shove the airframe; the pilot feels them as roll + sink. */
+  p.gust = storm > 0 ? (Math.sin(time * 1.7) + Math.sin(time * 4.3 + 1.2)) * 0.5 * storm : 0;
 
-  // Stall: slow + nose-up drops the nose and the plane until speed returns.
-  plane.stalled = plane.airborne && plane.speed < STALL_SPEED && plane.pitch > 0.08;
-  const lift = plane.airborne ? Math.sin(plane.pitch) * plane.speed * 0.42 : 0;
-  plane.vy = lift - (plane.stalled ? 1500 : 0) + (plane.airborne ? 0 : 0);
-  if (plane.airborne && plane.speed >= STALL_SPEED) plane.vy += (plane.speed - STALL_SPEED) * 0.012;
+  const ftPerSec = p.speed * 1.688;
+  p.z += Math.cos(p.heading) * ftPerSec * dt;
+  p.x += (Math.sin(p.heading) * ftPerSec + p.gust * 55) * dt;
+  const liftLoss = Math.abs(p.bank) * 0.35;
+  p.vy = Math.sin(p.pitch - liftLoss * 0.22) * ftPerSec * 0.62
+       - (p.stalled ? 260 : 0) - Math.max(0, p.gust) * 60 * storm;
+  p.alt += p.vy * dt;
+  p.alt = Math.min(p.alt, PLANE.ceiling);
 
-  // Storm gusts shove the plane sideways in waves; bank fights back.
-  const gust = weather.gust * leg.wind * 900;
-  plane.x += (Math.sin(plane.roll) * plane.speed * 0.34 + gust) * dt;
-  plane.heading = (plane.heading + Math.sin(plane.roll) * dt * 26 + 360) % 360;
-  plane.alt += plane.vy * dt;
-  plane.z += plane.speed * dt;
+  /* Fuel: idle sips, full throttle drinks, boost gulps. */
+  p.fuel = Math.max(0, p.fuel - dt * (0.28 + power * 0.85 + (p.boost ? 2.6 : 0)));
 
-  const floor = floorHeightAt(track, plane.z);
-  const segIndex = Math.floor(plane.z / SEG_LEN);
-  const onStrip = stripSegment(track, Math.max(0, Math.min(track.segs.length - 1, segIndex)));
-
-  // Liftoff: enough speed on the strip (or anywhere) and the wheels leave.
-  if (!plane.airborne && plane.speed > 3900 && plane.pitch > 0.04) {
-    plane.airborne = true;
-    events.push('liftoff');
+  const ground = terrainHeight(p.x, p.z);
+  if (p.alt <= ground + 6) {
+    p.alt = ground + 6;
+    if (p.vy < -330 || Math.abs(p.bank) > 0.75) return 'crash';
+    if (ground > 4) { p.hull = Math.max(0, p.hull - 26 * dt * 8); return 'scrape'; }
+    return 'splash';
   }
-  if (!plane.airborne) {
-    plane.alt = floor + 60;
-    plane.vy = 0;
-    if (plane.speed > 1200 && Math.abs(plane.x) > CANYON_HALF * 0.55) {
-      plane.hull -= dt * 6; events.push('rough-ground');
-    }
-  }
-
-  // Canyon walls: stray past the floor edge below the rim and you scrape.
-  plane.scrape = Math.max(0, plane.scrape - dt * 2);
-  if (plane.airborne && Math.abs(plane.x) > CANYON_HALF && plane.alt < floor + 2300) {
-    plane.hull -= dt * 26;
-    plane.scrape = 1;
-    plane.x += (plane.x > 0 ? -1 : 1) * dt * 2600;
-    plane.speed *= (1 - dt * 0.7);
-    events.push('scrape');
-  }
-  plane.x = clamp(plane.x, -CANYON_HALF - 900, CANYON_HALF + 900);
-  plane.alt = Math.min(plane.alt, floor + CEILING);
-
-  // Ground contact: a landing on the strip, a crash anywhere else.
-  if (plane.airborne && plane.alt <= floor + 60) {
-    plane.alt = floor + 60;
-    const soft = plane.vy > -620 && plane.speed < 6800 && Math.abs(plane.roll) < 0.34;
-    if (onStrip && soft) {
-      plane.airborne = false;
-      events.push(leg.landing ? 'landed' : 'touchdown');
-    } else if (onStrip) {
-      plane.hull -= 34; plane.airborne = false;
-      events.push('hard-landing');
-    } else {
-      plane.hull -= plane.vy < -1100 || plane.speed > 8000 ? 100 : 42;
-      plane.airborne = plane.hull > 0 && plane.speed > 4200;
-      if (plane.airborne) plane.alt = floor + 340;   // bounce clear, one strike
-      else plane.speed *= 0.4;
-      events.push('ground-strike');
-    }
-  }
-
-  // Mail rings: crossing a ring's segment inside its hoop scores the gate.
-  for (const ring of track.rings) {
-    if (ring.taken || ring.missed) continue;
-    const ringZ = ring.seg * SEG_LEN;
-    if (plane.z >= ringZ) {
-      const dx = plane.x - ring.x, dy = plane.alt - (floorHeightAt(track, ringZ) + ring.alt);
-      if (dx * dx + dy * dy < 780 * 780) { ring.taken = true; events.push('ring'); }
-      else { ring.missed = true; events.push('ring-missed'); }
-    }
-  }
-  return events;
+  return null;
 }
 
-export function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+/* Autopilot for the attract screen: aim at the next ring, wings honest. */
+export function autopilotStick(p, target) {
+  if (!target) return { x: Math.sin(p.z * 0.0004) * 0.4, y: 0.05 };
+  const dx = target.x - p.x, dz = Math.max(220, target.z - p.z);
+  const wantHeading = clamp(Math.atan2(dx, dz), -0.7, 0.7);
+  const timeToRing = dz / Math.max(120, p.speed * 1.688);
+  const wantVy = (target.alt - p.alt) / Math.max(1.2, timeToRing);
+  return {
+    x: clamp((wantHeading - p.heading) * 3.4, -1, 1),
+    y: clamp(wantVy / 190, -1, 1),
+  };
+}
+
+export function headingDeg(p) {
+  /* 000 = down the fjord toward Lantern Field. */
+  return ((Math.round(p.heading * 180 / Math.PI) + 360) % 360);
+}
