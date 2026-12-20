@@ -11,7 +11,7 @@ export const PLANE = {
   pitchRate: 1.9,
   maxBank: 1.05,
   maxPitch: 0.62,
-  ceiling: 2600,       /* feet, above the highest ring by design */
+  ceiling: 2600,       /* feet; rings top out near 750, runway at 0 */
 };
 
 export const SORTIES = [
