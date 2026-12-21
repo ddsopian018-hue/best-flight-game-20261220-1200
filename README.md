@@ -4,27 +4,27 @@
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/ddsopian018-hue/best-flight-game-20261220-1200/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261220-1200/ddsopian018-hue/best-flight-game-20261220-1200/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 
-**Aurora Skimmer — One-Stick Aurora Run: 3 sorties, 36 rings, 1 lantern runway.**
-One stick flies the whole game. Chase-view over a moonlit fjord under a
-living aurora: thread 12 glowing rings per sortie, skim the water for
-spray points, and grease the lantern-lit strip at Lantern Field. Three
-sorties with different decisions — the clean Ring Run, the Storm Thread
-(gust fronts, lightning, tight rings), and the Fuel Gamble (half a tank,
-fuel drums on the water, boost drinks like a loan shark). Throttle and
-turn discipline are real: climb bleeds speed, bank bleeds lift, slow
-flight stalls, boost gulps fuel, scrapes cost hull. Lit instruments
-throughout: compass ribbon with heading, airspeed and altitude tapes,
-attitude ball, fuel/hull gauges, throttle quadrant, course ribbon.
-Attract autopilot flies the fjord behind the title. Canvas 2D pseudo-3D,
-procedural WebAudio engine/wind/thunder, no library, no network.
+**STORMPOST — 9 contracts, 4 storm fronts, 1 engineless glider.**
+You are the last mail glider of the Shattered Coast. No engine, no fuel:
+altitude is money, speed is change, and 12 gold thermals are the only
+bank that still lends. Deliver 9 contracts to 9 named islands — Port
+Sorrow to the Final Strip — while 4 storm fronts crawl the map with
+rain, lightning and real turbulence. Between contracts, spend your pay
+at the Greaser's Yard on 6 refits (Long Wing, Storm Sail, Lead Ballast,
+Feather Frame, Brass Compass, Patch Kit). Energy physics throughout:
+dive to buy speed, climb to spend it, bank bleeds lift, slow flight
+stalls, wave-skimming pays. Lit instruments: brass contract needle,
+altitude/airspeed/vario tapes, hull and combo, storm-aware minimap.
+40 gulls to near-miss, 4 feats to earn, attract autopilot behind the
+title, procedural WebAudio wind/vario/thunder. One file, Canvas 2D,
+no library, no network.
 
-Controls: **mouse or ←→↑↓** one-stick steer · **W/S** throttle lever ·
-**Space** boost burner · **B** brake · **1/2/3** sortie · **Enter** take off.
+Controls: **mouse or ←→↑↓** fly · **W/S** pitch · **1–6** refits in
+the yard · **Enter** launch.
 
-Scoring: 300 per ring (+150 dead centre, combo multiplier), 120 near
-miss, water-skim points, fuel-drum pickups, 600 landing (+400 greaser),
-fuel/hull/time bonuses. A sortie runs about seventy seconds; the attract
-autopilot behind the title shows the fjord alive before you touch a key.
+Scoring: 600 per delivery × combo (to x5), contract pay scales with hull,
+120 per gull near-miss, wave-skim points, 250 per feat, hull + pay
+bonus for all 9. Crash into sea or rock and the sky wins.
 
 ## Run it
 

@@ -1,19 +1,356 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aurora Skimmer — One-Stick Aurora Run · 3 sorties, 36 rings, 1 lantern runway</title>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STORMPOST — 9 contracts, 4 storm fronts, 1 engineless glider</title>
 <style>
-  html, body { margin: 0; padding: 0; background: #050914; height: 100%; overflow: hidden; }
-  #stage { position: fixed; inset: 0; display: grid; place-items: center;
-           background: radial-gradient(120% 90% at 50% 0%, #0b1b33 0%, #050914 70%); }
-  canvas#sky { width: min(100vw, 177.78vh); height: min(56.25vw, 100vh);
-               box-shadow: 0 0 90px rgba(64, 224, 208, .25); cursor: crosshair; }
-</style>
-</head>
-<body>
-<div id="stage"><canvas id="sky" width="1280" height="720"></canvas></div>
-<script type="module" src="src/main.js"></script>
-</body>
-</html>
+html,body{margin:0;height:100%;background:#0b1626;overflow:hidden;font-family:Georgia,serif}
+#c{display:block;width:100vw;height:100vh;touch-action:none;cursor:crosshair}
+</style></head><body>
+<canvas id="c"></canvas>
+<script>
+'use strict';
+/* STORMPOST — you are the last mail glider of the Shattered Coast.
+   No engine. No fuel. Altitude is money, speed is change, and the
+   thermals are the only bank that still lends. Deliver 9 contracts
+   across 9 islands while 4 storm fronts crawl the map, spend your
+   earnings on 6 refits between contracts, and put her down on the
+   final strip before the sky closes. Dive to buy speed, climb to
+   spend it, ride rising air or swim. */
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+function rs(){DPR=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;
+ cv.width=W*DPR;cv.height=H*DPR;x.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',rs);rs();
+const TAU=Math.PI*2,cl=(v,a,b)=>v<a?a:v>b?b:v,lr=(a,b,t)=>a+(b-a)*t;
+let seed=20261221;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;};
+const rr=(a,b)=>a+rnd()*(b-a);
+
+/* ---------- world: 9 islands, 12 thermals, 4 storm fronts ---------- */
+const ISLES=[];
+const NAMES=['Port Sorrow','Gullspire','The Widow','Kettle Rock','Saint Brine',
+ 'Low Lantern','Cinder Cay','Mother\'s Tooth','Final Strip'];
+for(let i=0;i<9;i++)ISLES.push({x:i*2600+rr(-300,300),z:rr(-1400,1400),
+ r:rr(260,420),h:rr(60,190),name:NAMES[i],hue:rr(0,40)});
+const THERM=[];for(let i=0;i<12;i++)THERM.push({x:rr(-400,22500),z:rr(-1800,1800),
+ r:rr(220,380),lift:rr(7,13),ph:rr(0,TAU)});
+const STORMS=[];for(let i=0;i<4;i++)STORMS.push({x:rr(2000,20000),z:rr(-1600,1600),
+ r:rr(700,1100),vx:rr(-14,20),vz:rr(-10,10),ph:rr(0,TAU)});
+const GULLS=[];for(let i=0;i<40;i++)GULLS.push({x:rr(0,22000),z:rr(-2000,2000),
+ y:rr(120,420),ph:rr(0,TAU),sp:rr(8,20)});
+
+/* ---------- refits: 6 upgrades bought with contract pay ---------- */
+const REFITS=[
+ {id:'wing', name:'Long Wing',      cost:300,desc:'+18% glide ratio'},
+ {id:'sail', name:'Storm Sail',     cost:350,desc:'storms push half as hard'},
+ {id:'ballast',name:'Lead Ballast', cost:250,desc:'+25% dive acceleration'},
+ {id:'feather',name:'Feather Frame',cost:400,desc:'stall speed -30%'},
+ {id:'compass',name:'Brass Compass',cost:200,desc:'contracts pay +50%'},
+ {id:'patch', name:'Patch Kit',      cost:150,desc:'hull +40, repairs scrapes'}];
+
+/* ---------- state ---------- */
+const S={mode:'title',t:0,contract:0,score:0,pay:0,hull:100,combo:1,
+ best:+(localStorage.getItem('stormpost-best')||0),owned:{},msg:'',msgT:0,
+ feats:{},near:0,thermals:0,delivered:0,shake:0,flash:0};
+const P={x:-600,z:0,y:520,hdg:0,spd:34,pitch:0,bank:0,vy:0};
+const keys={};let mx=0,my=0,mouse=false;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=1;
+ if([' ','arrowup','arrowdown'].includes(e.key.toLowerCase()))e.preventDefault();
+ if(S.mode==='title'&&(e.key==='Enter'||e.key===' '))start();
+ else if(S.mode==='shop')shopKey(e.key);
+ else if((S.mode==='won'||S.mode==='lost')&&e.key==='Enter')location.reload();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
+cv.addEventListener('pointermove',e=>{mx=e.clientX/W*2-1;my=e.clientY/H*2-1;mouse=true;});
+cv.addEventListener('pointerdown',()=>{if(S.mode==='title')start();});
+function say(m){S.msg=m;S.msgT=3.2;}
+function feat(id,label){if(!S.feats[id]){S.feats[id]=label;S.score+=250;
+ say('FEAT +250 — '+label);tone(880,.18,'triangle',.12);setTimeout(()=>tone(1320,.22,'triangle',.1),90);}}
+
+/* ---------- audio: wind, vario, thunder, chimes (all procedural) ---------- */
+let AC=null,windGain=null,varioOsc=null,varioGain=null;
+function audio(){if(AC)return;try{AC=new(window.AudioContext||window.webkitAudioContext)();
+ const buf=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate),d=buf.getChannelData(0);
+ for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+ const src=AC.createBufferSource();src.buffer=buf;src.loop=true;
+ const f=AC.createBiquadFilter();f.type='bandpass';f.frequency.value=600;f.Q.value=.6;
+ windGain=AC.createGain();windGain.gain.value=0;
+ src.connect(f).connect(windGain).connect(AC.destination);src.start();
+ varioOsc=AC.createOscillator();varioOsc.type='sine';
+ varioGain=AC.createGain();varioGain.gain.value=0;
+ varioOsc.connect(varioGain).connect(AC.destination);varioOsc.start();}catch(e){}}
+function tone(fr,dur,type,vol){if(!AC)return;const o=AC.createOscillator(),g=AC.createGain();
+ o.type=type||'sine';o.frequency.value=fr;g.gain.setValueAtTime(vol||.1,AC.currentTime);
+ g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+dur);
+ o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+dur);}
+function thunder(){if(!AC)return;const b=AC.createBuffer(1,AC.sampleRate*1.2,AC.sampleRate),
+ d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,2);
+ const s=AC.createBufferSource();s.buffer=b;const f=AC.createBiquadFilter();
+ f.type='lowpass';f.frequency.value=140;const g=AC.createGain();g.gain.value=.5;
+ s.connect(f).connect(g).connect(AC.destination);s.start();}
+
+function start(){audio();S.mode='fly';S.contract=0;
+ say('Contract 1: mail for '+ISLES[0].name+' — follow the brass needle');}
+function target(){return ISLES[S.contract];}
+
+/* ---------- shop between contracts ---------- */
+function shopKey(k){const n=parseInt(k)-1;
+ if(k==='Enter'||k===' '){S.mode='fly';say('Contract '+(S.contract+1)+': '+target().name);return;}
+ const r=REFITS[n];if(!r||S.owned[r.id])return;
+ if(S.pay<r.cost){say('Not enough pay for '+r.name);tone(160,.2,'square',.06);return;}
+ S.pay-=r.cost;S.owned[r.id]=1;if(r.id==='patch')S.hull=Math.min(140,S.hull+40);
+ say('Refit fitted: '+r.name);tone(660,.15,'triangle',.1);}
+
+/* ---------- physics: energy is the whole game ---------- */
+function step(dt){S.t+=dt;if(S.msgT>0)S.msgT-=dt;
+ for(const st of STORMS){st.x+=st.vx*dt;st.z+=st.vz*dt;
+  if(st.x<-1500||st.x>24000)st.vx*=-1;if(Math.abs(st.z)>2200)st.vz*=-1;}
+ for(const g of GULLS){g.x+=Math.cos(g.ph+S.t*.3)*g.sp*dt;g.z+=Math.sin(g.ph+S.t*.3)*g.sp*dt;}
+ if(S.mode==='title'){ // attract autopilot circles the coast
+  P.hdg+=dt*.14;P.x=5200+Math.cos(S.t*.14)*2600;P.z=Math.sin(S.t*.14)*1500;
+  P.y=430+Math.sin(S.t*.5)*70;P.bank=.42;P.spd=36;return;}
+ if(S.mode!=='fly')return;
+ let pitchIn=0,bankIn=0;
+ if(keys['arrowup']||keys['w'])pitchIn-=1;
+ if(keys['arrowdown']||keys['s'])pitchIn+=1;
+ if(keys['arrowleft']||keys['a'])bankIn-=1;
+ if(keys['arrowright']||keys['d'])bankIn+=1;
+ if(mouse&&!pitchIn&&!bankIn){bankIn=cl(mx*1.6,-1,1);pitchIn=cl(my*1.4,-1,1);}
+ P.bank=lr(P.bank,bankIn*.95,dt*3.2);
+ P.pitch=lr(P.pitch,pitchIn*.62,dt*2.6);
+ P.hdg+=Math.sin(P.bank)*dt*(26/Math.max(16,P.spd))*(S.owned.wing?1.12:1);
+ const dive=-P.pitch; // pitch down = dive
+ const grav=9.8*(S.owned.ballast&&dive>0?1.25:1);
+ P.spd+=(-dive*grav*1.55-(P.spd-30)*.055-Math.abs(Math.sin(P.bank))*2.2)*dt;
+ const stall=(S.owned.feather?11:16);
+ P.spd=cl(P.spd,6,95);
+ let sink=(S.owned.wing?1.55:1.9)+Math.max(0,stall-P.spd)*.55
+   +Math.abs(Math.sin(P.bank))*2.4;
+ let lift=0,inTherm=false;
+ for(const th of THERM){const dx=P.x-th.x,dz=P.z-th.z,d2=dx*dx+dz*dz;
+  if(d2<th.r*th.r){const f=1-Math.sqrt(d2)/th.r;lift+=th.lift*f*f;inTherm=true;}}
+ if(inTherm&&lift>sink){S.thermals+=dt;
+  if(S.thermals>6)feat('thermal','Thermal Shepherd — 6s of free sky');}
+ let stormPush=0;
+ for(const st of STORMS){const dx=P.x-st.x,dz=P.z-st.z,d=Math.hypot(dx,dz);
+  if(d<st.r){const f=(1-d/st.r)*(S.owned.sail?.5:1);
+   stormPush+=f;sink+=f*7;P.hdg+=Math.sin(S.t*7+st.ph)*f*dt*1.4;
+   P.spd+=Math.sin(S.t*11)*f*dt*22;S.shake=Math.max(S.shake,f*.7);
+   if(rnd()<dt*f*.5){S.flash=1;thunder();}
+   S.stormT=(S.stormT||0)+dt*f;
+   if(S.stormT>5)feat('storm','Storm Rider — 5s inside a front, still flying');}}
+ P.vy=lift-sink-dive*P.spd*.42;
+ P.y+=P.vy*dt;
+ P.x+=Math.cos(P.hdg)*P.spd*dt;P.z+=Math.sin(P.hdg)*P.spd*dt;
+ if(P.spd<stall&&P.y>40){S.shake=Math.max(S.shake,.35);
+  if(!S.feats.stall)say('STALL — nose down, buy speed back');}
+ // near-miss gulls
+ for(const g of GULLS){const d=Math.hypot(P.x-g.x,P.z-g.z,P.y-g.y);
+  if(d<26&&!g.hit){g.hit=1;S.near++;S.score+=120*S.combo;
+   say('Near miss +'+(120*S.combo)+' — the gull files a complaint');
+   if(S.near>=5)feat('gulls','Gull Menace — 5 near misses');}}
+ // ground / sea
+ let ground=0;for(const is of ISLES){const d=Math.hypot(P.x-is.x,P.z-is.z);
+  if(d<is.r)ground=Math.max(ground,is.h*(1-d/is.r));}
+ if(P.y<=ground+2){
+  const tg=target(),dT=Math.hypot(P.x-tg.x,P.z-tg.z);
+  const gentle=P.vy>-6&&P.spd<46;
+  if(dT<tg.r*.75&&gentle)deliver();
+  else if(ground>0&&gentle&&P.spd<40){P.y=ground+2;P.spd*=.92;P.vy=0;
+   say('Scraped the shingle — climb out, gently');S.hull-=dt*4;}
+  else crash(ground>0?'the rocks of the Shattered Coast':'the cold grey sea');}
+ if(S.hull<=0)crash('a hull held together by hope');
+ if(P.y<26&&P.spd>52){S.skim=(S.skim||0)+dt;S.score+=Math.round(dt*90*S.combo);
+  if(S.skim>3)feat('skim','Wave Skimmer — 3s kissing the sea at speed');}
+ if(windGain){windGain.gain.value=cl(P.spd/95,0,1)*.16+stormPush*.1;
+  varioOsc.frequency.value=520+cl(P.vy,-8,10)*46;
+  varioGain.gain.value=P.vy>1.2?.045:0;}
+ S.shake=Math.max(0,S.shake-dt*1.6);S.flash=Math.max(0,S.flash-dt*2.4);
+}
+function deliver(){const tg=target();S.delivered++;
+ const pay=Math.round((260+S.hull*2)*(S.owned.compass?1.5:1));
+ S.pay+=pay;S.score+=600*S.combo;S.combo=Math.min(5,S.combo+1);
+ tone(523,.2,'triangle',.12);setTimeout(()=>tone(784,.3,'triangle',.12),110);
+ if(S.contract>=8){S.mode='won';S.score+=Math.round(S.hull*10)+S.pay;
+  if(S.score>S.best){S.best=S.score;localStorage.setItem('stormpost-best',S.best);}return;}
+ say('Delivered to '+tg.name+' — +'+pay+' pay, combo x'+S.combo);
+ S.contract++;P.y=Math.max(P.y,420);P.spd=Math.max(P.spd,34);
+ S.mode='shop';}
+function crash(why){S.mode='lost';S.crashWhy=why;S.combo=1;thunder();
+ if(S.score>S.best){S.best=S.score;localStorage.setItem('stormpost-best',S.best);}}
+
+/* ---------- render: chase view, painterly coast ---------- */
+function proj(wx,wy,wz){const dx=wx-P.x,dz=wz-P.z;
+ const f=Math.cos(P.hdg),s=Math.sin(P.hdg);
+ const ahead=dx*f+dz*s,side=-dx*s+dz*f;
+ if(ahead<8)return null;
+ const sc=(H*1.05)/ahead;
+ return{x:W/2+side*sc,y:H*.56-(wy-P.y)*sc,sc,ahead};}
+function draw(){const t=S.t;
+ const sky=x.createLinearGradient(0,0,0,H);
+ sky.addColorStop(0,'#16283f');sky.addColorStop(.55,'#3d5a73');
+ sky.addColorStop(.78,'#c98a4b');sky.addColorStop(1,'#e8b06a');
+ x.fillStyle=sky;x.fillRect(0,0,W,H);
+ x.fillStyle='rgba(255,214,150,.9)';x.beginPath();
+ x.arc(W*.78,H*.34,42,0,TAU);x.fill();
+ x.fillStyle='rgba(255,230,200,.25)';x.beginPath();
+ x.arc(W*.78,H*.34,90,0,TAU);x.fill();
+ x.fillStyle='rgba(240,235,225,.5)';
+ for(let i=0;i<14;i++){const cx=((i*397+t*7)%(W+300))-150,cy=40+(i*53)%(H*.3);
+  x.beginPath();x.ellipse(cx,cy,90,16,0,0,TAU);x.ellipse(cx+50,cy+6,60,12,0,0,TAU);x.fill();}
+ x.save();
+ if(S.shake>0)x.translate(rr(-1,1)*S.shake*9,rr(-1,1)*S.shake*7);
+ const hor=H*.56+cl(P.pitch,-.6,.6)*H*.18;
+ const sea=x.createLinearGradient(0,hor,0,H);
+ sea.addColorStop(0,'#2c5468');sea.addColorStop(1,'#12293a');
+ x.fillStyle=sea;x.fillRect(0,hor,W,H-hor);
+ x.strokeStyle='rgba(255,220,170,.35)';x.lineWidth=1;
+ for(let i=0;i<26;i++){const yy=hor+Math.pow(i/26,1.7)*(H-hor);
+  const off=(t*30+i*61)%140;
+  x.beginPath();for(let px=-140+off;px<W;px+=140){
+   x.moveTo(px,yy);x.lineTo(px+44,yy);}x.stroke();}
+ const sorted=[...ISLES].map(is=>({is,p:proj(is.x,0,is.z)}))
+  .filter(o=>o.p).sort((a,b)=>b.p.ahead-a.p.ahead);
+ for(const{is,p}of sorted){const w=is.r*2*p.sc,h=is.h*p.sc;
+  x.fillStyle='hsl('+(28+is.hue)+',32%,'+cl(34-p.ahead/260,16,34)+'%)';
+  x.beginPath();x.moveTo(p.x-w/2,p.y);
+  x.quadraticCurveTo(p.x-w*.18,p.y-h,p.x,p.y-h);
+  x.quadraticCurveTo(p.x+w*.2,p.y-h*.8,p.x+w/2,p.y);x.closePath();x.fill();
+  x.fillStyle='rgba(255,240,210,.85)';
+  x.fillRect(p.x-2,p.y-h-14*p.sc,4,14*p.sc);
+  x.fillStyle='rgba(255,190,90,'+(0.55+0.45*Math.sin(t*3+is.x))+')';
+  x.beginPath();x.arc(p.x,p.y-h-16*p.sc,Math.max(2,5*p.sc),0,TAU);x.fill();
+  if(is===target()&&S.mode!=='title'){
+   x.strokeStyle='rgba(255,205,90,.9)';x.lineWidth=2;
+   x.beginPath();x.arc(p.x,p.y-h*.5,Math.max(14,w*.34)+Math.sin(t*4)*4,0,TAU);x.stroke();
+   x.fillStyle='#ffe2a0';x.font='bold '+cl(15*p.sc,11,20)+'px Georgia';
+   x.textAlign='center';x.fillText('✉ '+is.name,p.x,p.y-h-30*p.sc);}}
+ for(const th of THERM){const p=proj(th.x,P.y,th.z);if(!p||p.ahead>5200)continue;
+  for(let i=0;i<7;i++){const ph=(t*.35+i/7+th.ph)%1;
+   const yy=p.y-ph*th.r*1.5*p.sc,xx=p.x+Math.sin(ph*9+th.ph)*th.r*.4*p.sc;
+   x.fillStyle='rgba(255,215,130,'+(0.75*(1-ph))+')';
+   x.beginPath();x.arc(xx,yy,cl(4*p.sc,1.5,5),0,TAU);x.fill();}}
+ for(const st of STORMS){const p=proj(st.x,P.y+160,st.z);if(!p)continue;
+  const w=st.r*2*p.sc;x.fillStyle='rgba(28,34,52,.82)';
+  for(let i=0;i<6;i++){x.beginPath();
+   x.ellipse(p.x+(i-2.5)*w*.16,p.y+Math.sin(i*2.1+t)*8,w*.24,w*.11,0,0,TAU);x.fill();}
+  x.strokeStyle='rgba(170,200,230,.4)';x.lineWidth=1;
+  for(let i=0;i<22;i++){const rx=p.x+((i*83+t*260)%Math.max(60,w))-w/2;
+   x.beginPath();x.moveTo(rx,p.y+w*.08);x.lineTo(rx-7,p.y+w*.3);x.stroke();}
+  if(rnd()<.012){x.strokeStyle='rgba(255,240,180,.95)';x.lineWidth=2;
+   x.beginPath();let lx=p.x+rr(-w/3,w/3),ly=p.y+w*.05;x.moveTo(lx,ly);
+   for(let k=0;k<4;k++){lx+=rr(-16,16);ly+=w*.09;x.lineTo(lx,ly);}x.stroke();}}
+ x.strokeStyle='rgba(245,245,240,.9)';x.lineWidth=2;
+ for(const g of GULLS){const p=proj(g.x,g.y,g.z);if(!p||p.ahead>2600)continue;
+  const f=Math.sin(t*9+g.ph)*7*p.sc,s2=cl(13*p.sc,3,15);
+  x.beginPath();x.moveTo(p.x-s2,p.y+f);x.quadraticCurveTo(p.x,p.y-s2*.4,p.x,p.y);
+  x.quadraticCurveTo(p.x,p.y-s2*.4,p.x+s2,p.y+f);x.stroke();}
+ drawGlider();x.restore();
+ if(S.flash>0){x.fillStyle='rgba(255,250,230,'+(S.flash*.55)+')';x.fillRect(0,0,W,H);}
+ hud();}
+function drawGlider(){const cx=W/2,cy=H*.62+Math.sin(S.t*2.1)*4;
+ x.save();x.translate(cx,cy);x.rotate(P.bank*.85);
+ const s=cl(W/900,.7,1.25);x.scale(s,s);
+ x.fillStyle='rgba(0,0,0,.25)';x.beginPath();
+ x.ellipse(0,64+cl(500-P.y,0,300)*.12,120,10,0,0,TAU);x.fill();
+ const wg=x.createLinearGradient(-190,0,190,0);
+ wg.addColorStop(0,'#e8dcc0');wg.addColorStop(.5,'#f7efdb');wg.addColorStop(1,'#e0d0ac');
+ x.fillStyle=wg;x.beginPath();
+ x.moveTo(-196,-6);x.quadraticCurveTo(-90,-26,0,-14);
+ x.quadraticCurveTo(90,-26,196,-6);x.quadraticCurveTo(90,8,0,4);
+ x.quadraticCurveTo(-90,8,-196,-6);x.fill();
+ x.strokeStyle='rgba(120,90,50,.55)';x.lineWidth=1;
+ for(let i=-4;i<=4;i++){x.beginPath();x.moveTo(i*42,-16+Math.abs(i)*2);
+  x.lineTo(i*42,4-Math.abs(i));x.stroke();}
+ x.fillStyle='#7a4a2b';x.beginPath();x.ellipse(0,6,17,44,0,0,TAU);x.fill();
+ x.fillStyle='#a83232';x.beginPath();x.ellipse(0,-6,13,15,0,0,TAU);x.fill();
+ x.fillStyle='#f2c14e';x.fillRect(-11,20,22,17);
+ x.strokeStyle='#a83232';x.lineWidth=2;x.strokeRect(-11,20,22,17);
+ x.fillStyle='#fff';x.font='bold 11px Georgia';x.textAlign='center';
+ x.fillText('✉',0,33);
+ x.strokeStyle='#c0392b';x.lineWidth=5;x.beginPath();x.moveTo(0,-18);
+ x.quadraticCurveTo(-14,-34-Math.sin(S.t*13)*5,-30,-40-Math.sin(S.t*11)*7);x.stroke();
+ x.fillStyle='#3b2a1c';x.beginPath();x.arc(0,-24,9,0,TAU);x.fill();
+ x.fillStyle='#274b63';x.fillRect(-10,-34,20,7);
+ x.restore();}
+function panel(px,py,w,h){x.fillStyle='rgba(10,22,38,.72)';
+ x.strokeStyle='rgba(242,193,78,.65)';x.lineWidth=1;
+ x.beginPath();x.roundRect(px,py,w,h,10);x.fill();x.stroke();}
+function hud(){x.textAlign='left';
+ if(S.mode==='title'){panel(W/2-330,H*.1,660,300);
+  x.fillStyle='#f2c14e';x.font='bold 64px Georgia';x.textAlign='center';
+  x.fillText('STORMPOST',W/2,H*.1+78);
+  x.fillStyle='#f7efdb';x.font='italic 19px Georgia';
+  x.fillText('9 contracts · 4 storm fronts · 1 engineless glider',W/2,H*.1+116);
+  x.font='16px Georgia';x.fillStyle='#cfe0ee';
+  x.fillText('Altitude is money. Dive to buy speed, climb to spend it.',W/2,H*.1+156);
+  x.fillText('Ride the gold thermals. Land gently on each lit island.',W/2,H*.1+182);
+  x.fillText('Mouse or ←→↑↓ fly · W/S pitch · Enter to launch',W/2,H*.1+222);
+  x.fillStyle='#f2c14e';x.font='bold 20px Georgia';
+  x.fillText('— press Enter —',W/2,H*.1+264);
+  if(S.best){x.fillStyle='#cfe0ee';x.font='15px Georgia';
+   x.fillText('best score '+S.best,W/2,H*.1+292);}return;}
+ panel(16,16,252,150);x.fillStyle='#f7efdb';x.font='15px Georgia';
+ const tg=target(),dT=Math.hypot(P.x-tg.x,P.z-tg.z);
+ x.fillText('✉ '+(S.contract+1)+'/9  '+tg.name,30,42);
+ x.fillText('distance  '+Math.round(dT)+' m',30,66);
+ x.fillText('altitude  '+Math.round(P.y)+' m',30,90);
+ x.fillText('airspeed  '+Math.round(P.spd*3.6)+' km/h',30,114);
+ x.fillText('vario     '+(P.vy>=0?'+':'')+P.vy.toFixed(1)+' m/s',30,138);
+ x.fillStyle=P.vy>1?'#8fe388':P.vy<-5?'#ff9a7a':'#f7efdb';
+ x.fillRect(150,126,cl(P.vy*9,-70,90),8);
+ panel(W-268,16,252,150);x.fillStyle='#f7efdb';
+ x.fillText('score   '+S.score,W-254,42);
+ x.fillText('pay     '+S.pay+' ⚙',W-254,66);
+ x.fillText('combo   x'+S.combo,W-254,90);
+ x.fillText('hull    '+Math.max(0,Math.round(S.hull))+'%',W-254,114);
+ x.fillStyle=S.hull>45?'#8fe388':'#ff9a7a';
+ x.fillRect(W-254,126,cl(S.hull,0,140)*1.55,8);
+ const bearing=Math.atan2(tg.z-P.z,tg.x-P.x)-P.hdg;
+ x.save();x.translate(W/2,64);x.rotate(bearing);
+ x.fillStyle='#f2c14e';x.beginPath();x.moveTo(0,-30);x.lineTo(9,14);
+ x.lineTo(-9,14);x.closePath();x.fill();x.restore();
+ x.strokeStyle='rgba(242,193,78,.7)';x.beginPath();x.arc(W/2,64,38,0,TAU);x.stroke();
+ x.fillStyle='#f7efdb';x.font='13px Georgia';x.textAlign='center';
+ x.fillText(tg.name,W/2,122);
+ panel(W-216,H-150,200,134);const mx0=W-206,my0=H-140;
+ for(const st of STORMS){x.fillStyle='rgba(90,110,160,.55)';x.beginPath();
+  x.arc(mx0+(st.x+800)/24500*180,my0+(st.z+2200)/4400*114,st.r/24500*180,0,TAU);x.fill();}
+ ISLES.forEach((is,i)=>{x.fillStyle=i===S.contract?'#f2c14e':
+  i<S.contract?'#8fe388':'#cfe0ee';x.beginPath();
+  x.arc(mx0+(is.x+800)/24500*180,my0+(is.z+2200)/4400*114,4,0,TAU);x.fill();});
+ x.fillStyle='#fff';x.beginPath();
+ x.arc(mx0+(P.x+800)/24500*180,my0+(P.z+2200)/4400*114,3.4,0,TAU);x.fill();
+ if(S.msgT>0){x.fillStyle='rgba(10,22,38,.78)';
+  const w=x.measureText(S.msg).width+70;
+  x.beginPath();x.roundRect(W/2-w/2,H-92,w,44,10);x.fill();
+  x.fillStyle='#ffe2a0';x.font='italic 19px Georgia';x.textAlign='center';
+  x.fillText(S.msg,W/2,H-63);}
+ if(S.mode==='shop'){panel(W/2-320,H*.16,640,430);
+  x.fillStyle='#f2c14e';x.font='bold 34px Georgia';x.textAlign='center';
+  x.fillText('The Greaser\'s Yard',W/2,H*.16+52);
+  x.fillStyle='#f7efdb';x.font='17px Georgia';
+  x.fillText('pay in hand: '+S.pay+' ⚙   ·   hull '+Math.round(S.hull)+'%',W/2,H*.16+84);
+  x.textAlign='left';x.font='18px Georgia';
+  REFITS.forEach((r,i)=>{const yy=H*.16+128+i*40;
+   x.fillStyle=S.owned[r.id]?'#8fe388':S.pay>=r.cost?'#f7efdb':'#7d8fa3';
+   x.fillText((i+1)+'. '+r.name+' — '+r.desc,W/2-280,yy);
+   x.textAlign='right';x.fillText(S.owned[r.id]?'fitted':r.cost+' ⚙',W/2+280,yy);
+   x.textAlign='left';});
+  x.textAlign='center';x.fillStyle='#f2c14e';x.font='bold 19px Georgia';
+  x.fillText('1–6 fit a refit · Enter launch contract '+(S.contract+1),W/2,H*.16+392);}
+ if(S.mode==='won'||S.mode==='lost'){panel(W/2-330,H*.24,660,300);
+  x.textAlign='center';
+  x.fillStyle=S.mode==='won'?'#8fe388':'#ff9a7a';x.font='bold 44px Georgia';
+  x.fillText(S.mode==='won'?'ALL 9 DELIVERED':'THE SKY WINS',W/2,H*.24+70);
+  x.fillStyle='#f7efdb';x.font='18px Georgia';
+  x.fillText(S.mode==='won'?'The coast reads its letters by lamplight tonight.':
+   'Down in '+S.crashWhy+' after '+S.delivered+' deliveries.',W/2,H*.24+112);
+  x.fillText('score '+S.score+'   ·   best '+S.best+'   ·   near misses '+S.near,W/2,H*.24+152);
+  const fl=Object.values(S.feats);
+  x.fillText(fl.length?'feats: '+fl.join(' · '):'no feats — the gulls keep their secrets',W/2,H*.24+190);
+  x.fillStyle='#f2c14e';x.font='bold 20px Georgia';
+  x.fillText('Enter to fly again',W/2,H*.24+248);}}
+let last=performance.now();
+function frame(now){const dt=cl((now-last)/1000,0,.05);last=now;
+ step(dt);draw();requestAnimationFrame(frame);}
+requestAnimationFrame(frame);
+</script></body></html>
